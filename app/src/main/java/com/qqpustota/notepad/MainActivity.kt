@@ -29,6 +29,10 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
@@ -52,7 +56,9 @@ private data class Snapshot(val text: String)
 @Composable
 private fun NotepadApp(incoming: Intent?) {
     val context = LocalContext.current
-    var text by remember { mutableStateOf("") }
+    var editorValue by remember { mutableStateOf(TextFieldValue("")) }
+    val text = editorValue.text
+    val editorFocusRequester = remember { FocusRequester() }
     var savedText by remember { mutableStateOf("") }
     var title by remember { mutableStateOf("Безымянный") }
     var currentUri by remember { mutableStateOf<Uri?>(null) }
@@ -76,6 +82,11 @@ private fun NotepadApp(incoming: Intent?) {
     val redo = remember { mutableStateListOf<Snapshot>() }
     var lastIncomingHandled by remember { mutableStateOf(false) }
     val dirty = text != savedText
+    var discardDialog by remember { mutableStateOf(false) }
+    var pendingDiscardAction by remember { mutableStateOf<(() -> Unit)?>(null) }
+    fun requestDiscard(action: () -> Unit) {
+        if (dirty) { pendingDiscardAction = action; discardDialog = true } else action()
+    }
 
     fun pushUndo() {
         if (undo.lastOrNull()?.text != text) {
@@ -125,7 +136,7 @@ private fun NotepadApp(incoming: Intent?) {
                     }
                 }
             }
-            text = decoded
+            editorValue = TextFieldValue(decoded)
             savedText = decoded
             currentUri = uri
             title = uri.lastPathSegment?.substringAfterLast('/') ?: "Документ"
@@ -141,7 +152,13 @@ private fun NotepadApp(incoming: Intent?) {
     fun encodedBytes(): ByteArray = when (encoding) {
         "UTF-16 LE" -> text.toByteArray(StandardCharsets.UTF_16LE).let { byteArrayOf(0xFF.toByte(), 0xFE.toByte()) + it }
         "UTF-16 BE" -> text.toByteArray(StandardCharsets.UTF_16BE).let { byteArrayOf(0xFE.toByte(), 0xFF.toByte()) + it }
-        "Windows-1252" -> text.toByteArray(Charset.forName("windows-1252"))
+        "Windows-1252" -> {
+            val buffer = Charset.forName("windows-1252").newEncoder()
+                .onMalformedInput(java.nio.charset.CodingErrorAction.REPORT)
+                .onUnmappableCharacter(java.nio.charset.CodingErrorAction.REPORT)
+                .encode(java.nio.CharBuffer.wrap(text))
+            ByteArray(buffer.remaining()).also { buffer.get(it) }
+        }
         else -> text.toByteArray(StandardCharsets.UTF_8)
     }
     val saveLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri ->
@@ -149,7 +166,8 @@ private fun NotepadApp(incoming: Intent?) {
             currentUri = uri
             title = uri.lastPathSegment?.substringAfterLast('/') ?: fileName
             try {
-                context.contentResolver.openOutputStream(uri, "wt")?.use { it.write(encodedBytes()) }
+                val output = context.contentResolver.openOutputStream(uri, "wt") ?: error("Не удалось открыть файл для записи")
+                output.use { it.write(encodedBytes()) }
                 savedText = text
                 notice = "Файл сохранён"
             } catch (e: Exception) { notice = "Ошибка сохранения: ${e.message}" }
@@ -159,7 +177,8 @@ private fun NotepadApp(incoming: Intent?) {
         val uri = currentUri
         if (uri == null) saveLauncher.launch(if (title.contains('.')) title else "$title.txt")
         else try {
-            context.contentResolver.openOutputStream(uri, "wt")?.use { it.write(encodedBytes()) }
+            val output = context.contentResolver.openOutputStream(uri, "wt") ?: error("Не удалось открыть файл для записи")
+            output.use { it.write(encodedBytes()) }
             savedText = text; notice = "Файл сохранён"
         } catch (e: Exception) { notice = "Ошибка сохранения: ${e.message}" }
     }
@@ -175,7 +194,7 @@ private fun NotepadApp(incoming: Intent?) {
                     } else {
                         incoming.getParcelableExtra(Intent.EXTRA_STREAM) as? Uri
                     }
-                    if (shared != null) openUri(shared) else text = incoming.getStringExtra(Intent.EXTRA_TEXT).orEmpty()
+                    if (shared != null) openUri(shared) else editorValue = TextFieldValue(incoming.getStringExtra(Intent.EXTRA_TEXT).orEmpty())
                 }
             }
         }
@@ -186,13 +205,13 @@ private fun NotepadApp(incoming: Intent?) {
             modifier = Modifier.onPreviewKeyEvent { event ->
                 if (event.type == KeyEventType.KeyDown && event.isCtrlPressed) {
                     when (event.key) {
-                        Key.N -> { fileName = "Новый документ.txt"; createDialog = true; true }
-                        Key.O -> { openLauncher.launch(arrayOf("*/*")); true }
+                        Key.N -> { requestDiscard { fileName = "Новый документ.txt"; createDialog = true }; true }
+                        Key.O -> { requestDiscard { openLauncher.launch(arrayOf("*/*")) }; true }
                         Key.S -> { saveCurrent(); true }
                         Key.F -> { replaceMode = false; searchDialog = true; true }
                         Key.H -> { replaceMode = true; searchDialog = true; true }
-                        Key.Z -> { if (undo.isNotEmpty()) { redo.add(Snapshot(text)); text = undo.removeAt(undo.lastIndex).text }; true }
-                        Key.Y -> { if (redo.isNotEmpty()) { undo.add(Snapshot(text)); text = redo.removeAt(redo.lastIndex).text }; true }
+                        Key.Z -> { if (undo.isNotEmpty()) { redo.add(Snapshot(text)); editorValue = TextFieldValue(undo.removeAt(undo.lastIndex).text) }; true }
+                        Key.Y -> { if (redo.isNotEmpty()) { undo.add(Snapshot(text)); editorValue = TextFieldValue(redo.removeAt(redo.lastIndex).text) }; true }
                         Key.Equals -> { fontSize = (fontSize + 1).coerceAtMost(36); true }
                         Key.Minus -> { fontSize = (fontSize - 1).coerceAtLeast(10); true }
                         else -> false
@@ -213,8 +232,8 @@ private fun NotepadApp(incoming: Intent?) {
                         }
                     },
                     actions = {
-                        IconButton(onClick = { createDialog = true }) { Icon(Icons.Default.Add, "Создать") }
-                        IconButton(onClick = { openLauncher.launch(arrayOf("*/*")) }) { Icon(Icons.Default.FolderOpen, "Открыть") }
+                        IconButton(onClick = { requestDiscard { fileName = "Новый документ.txt"; createDialog = true } }) { Icon(Icons.Default.Add, "Создать") }
+                        IconButton(onClick = { requestDiscard { openLauncher.launch(arrayOf("*/*")) } }) { Icon(Icons.Default.FolderOpen, "Открыть") }
                         IconButton(onClick = { saveCurrent() }) { Icon(Icons.Default.Save, "Сохранить") }
                         Box {
                             IconButton(onClick = { menuOpen = true }) { Icon(Icons.Default.MoreVert, "Меню") }
@@ -243,8 +262,8 @@ private fun NotepadApp(incoming: Intent?) {
         ) { padding ->
             Column(Modifier.fillMaxSize().padding(padding).background(Color.White)) {
                 Row(Modifier.fillMaxWidth().background(Color(0xFFF2F4F7)).padding(horizontal = 8.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = { if (undo.isNotEmpty()) { redo.add(Snapshot(text)); text = undo.removeAt(undo.lastIndex).text } }, enabled = undo.isNotEmpty()) { Icon(Icons.Default.Undo, "Отменить") }
-                    IconButton(onClick = { if (redo.isNotEmpty()) { undo.add(Snapshot(text)); text = redo.removeAt(redo.lastIndex).text } }, enabled = redo.isNotEmpty()) { Icon(Icons.Default.Redo, "Повторить") }
+                    IconButton(onClick = { if (undo.isNotEmpty()) { redo.add(Snapshot(text)); editorValue = TextFieldValue(undo.removeAt(undo.lastIndex).text) } }, enabled = undo.isNotEmpty()) { Icon(Icons.Default.Undo, "Отменить") }
+                    IconButton(onClick = { if (redo.isNotEmpty()) { undo.add(Snapshot(text)); editorValue = TextFieldValue(redo.removeAt(redo.lastIndex).text) } }, enabled = redo.isNotEmpty()) { Icon(Icons.Default.Redo, "Повторить") }
                     Spacer(Modifier.weight(1f))
                     IconButton(onClick = { fontSize = (fontSize - 1).coerceAtLeast(10) }) { Icon(Icons.Default.Remove, "Уменьшить") }
                     Text("$fontSize", fontSize = 12.sp)
@@ -259,8 +278,8 @@ private fun NotepadApp(incoming: Intent?) {
                     }
                     BasicTextField(
                         value = text,
-                        onValueChange = { pushUndo(); text = it },
-                        modifier = Modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 10.dp)
+                        onValueChange = { pushUndo(); editorValue = it },
+                        modifier = Modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 10.dp).focusRequester(editorFocusRequester)
                             .verticalScroll(rememberScrollState())
                             .then(if (!wordWrap) Modifier.horizontalScroll(rememberScrollState()) else Modifier),
                         textStyle = TextStyle(fontFamily = FontFamily.Monospace, fontSize = fontSize.sp, lineHeight = (fontSize + 6).sp, color = Color(0xFF202124)),
@@ -277,6 +296,19 @@ private fun NotepadApp(incoming: Intent?) {
         }
     }
 
+    if (discardDialog) AlertDialog(
+        onDismissRequest = { discardDialog = false; pendingDiscardAction = null },
+        title = { Text("Несохранённые изменения") },
+        text = { Text("В документе есть несохранённые изменения. Продолжить без сохранения?") },
+        confirmButton = { TextButton(onClick = {
+            discardDialog = false
+            val action = pendingDiscardAction
+            pendingDiscardAction = null
+            action?.invoke()
+        }) { Text("Не сохранять") } },
+        dismissButton = { TextButton(onClick = { discardDialog = false; pendingDiscardAction = null }) { Text("Отмена") } }
+    )
+
     if (createDialog) AlertDialog(
         onDismissRequest = { createDialog = false },
         title = { Text("Создать текстовый файл") },
@@ -290,7 +322,7 @@ private fun NotepadApp(incoming: Intent?) {
         },
         confirmButton = { TextButton(onClick = {
             val name = fileName.trim().ifBlank { "Новый документ.txt" }
-            text = ""; savedText = ""; currentUri = null; title = name; undo.clear(); redo.clear()
+            editorValue = TextFieldValue(""); savedText = ""; currentUri = null; title = name; undo.clear(); redo.clear()
             createDialog = false
             saveLauncher.launch(name)
         }) { Text("Создать и сохранить") } },
@@ -309,11 +341,15 @@ private fun NotepadApp(incoming: Intent?) {
         confirmButton = {
             TextButton(onClick = {
                 if (searchText.isNotEmpty()) {
-                    if (replaceMode) { pushUndo(); text = text.replace(searchText, replaceText) }
+                    if (replaceMode) { pushUndo(); editorValue = TextFieldValue(text.replace(searchText, replaceText)) }
                     else {
                         val index = text.indexOf(searchText)
                         val count = Regex(Regex.escape(searchText)).findAll(text).count()
-                        if (index >= 0) notice = "Найдено совпадений: $count. Первое — позиция ${index + 1}" else notice = "Совпадений не найдено"
+                        if (index >= 0) {
+                            editorValue = editorValue.copy(selection = TextRange(index, index + searchText.length))
+                            notice = "Найдено совпадений: $count. Выделено первое совпадение."
+                            editorFocusRequester.requestFocus()
+                        } else notice = "Совпадений не найдено"
                     }
                 }
                 searchDialog = false
@@ -326,7 +362,15 @@ private fun NotepadApp(incoming: Intent?) {
         onDismissRequest = { gotoDialog = false },
         title = { Text("Перейти к строке") },
         text = { OutlinedTextField(value = gotoLine, onValueChange = { gotoLine = it.filter(Char::isDigit) }, label = { Text("Номер строки") }, singleLine = true) },
-        confirmButton = { TextButton(onClick = { val n = gotoLine.toIntOrNull() ?: 1; val pos = text.split('\n').take((n - 1).coerceAtLeast(0)).sumOf { it.length + 1 }.coerceAtMost(text.length); notice = "Строка $n начинается с позиции ${pos + 1}"; gotoDialog = false }) { Text("Перейти") } },
+        confirmButton = { TextButton(onClick = {
+            val lines = text.split('\n')
+            val n = (gotoLine.toIntOrNull() ?: 1).coerceIn(1, lines.size)
+            val pos = lines.take(n - 1).sumOf { it.length + 1 }.coerceAtMost(text.length)
+            editorValue = editorValue.copy(selection = TextRange(pos))
+            gotoDialog = false
+            editorFocusRequester.requestFocus()
+            notice = "Переход к строке $n"
+        }) { Text("Перейти") } },
         dismissButton = { TextButton(onClick = { gotoDialog = false }) { Text("Отмена") } }
     )
 
