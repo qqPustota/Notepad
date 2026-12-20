@@ -9,8 +9,8 @@ An offline Android text editor inspired by classic Windows Notepad. Package: `co
 - Open files through the system picker, including text documents without a known extension.
 - Receive text files through Android `Open with` / `Edit` and text sharing intents.
 - Save and Save As, with a modified marker in the title.
-- UTF-8, UTF-8 BOM, UTF-16 LE/BE BOM, basic UTF-16 byte-pattern detection, and Windows-1252 fallback.
-- Selectable UTF-8, UTF-16 LE/BE, and Windows-1252 output encoding.
+- UTF-8, UTF-8 BOM, UTF-16 LE/BE BOM, and basic UTF-16 byte-pattern detection.
+- Selectable UTF-8 and UTF-16 LE/BE output encoding.
 - Basic binary-content rejection instead of blindly displaying files containing NUL bytes.
 - Undo/redo history, find with match count, replace-all, go-to-line position, word wrap toggle, line-number toggle, document statistics, and font-size controls.
 - Simplified command layout with one primary location for New/Open/Save, a compact editing toolbar, and the original Microsoft Fluent-style Windows Notepad launcher icon.
@@ -31,7 +31,7 @@ A GitHub Actions workflow is included to build and upload the debug APK as an ar
 
 ## Current limitations
 
-This is an initial implementation, not yet a feature-for-feature Windows Notepad clone. The editor currently loads documents into memory. Find and go-to-line report match/position information but do not yet move the text cursor or highlight a selection. Print/page setup, tabs, and automated UI tests are not implemented yet. The editor keeps the whole document in memory, so very large files may use substantial RAM. The encoding selector supports UTF-8, UTF-16 LE/BE, and Windows-1252; characters that cannot be represented in Windows-1252 are rejected instead of silently replaced. Build and device testing are still required.
+This is an initial implementation, not yet a feature-for-feature Windows Notepad clone. The editor currently loads documents into memory. Find and go-to-line report match/position information but do not yet move the text cursor or highlight a selection. Print/page setup, tabs, and automated UI tests are not implemented yet. The editor keeps the whole document in memory, so very large files may use substantial RAM. The encoding selector supports UTF-8 and UTF-16 LE/BE. Files in other encodings are not automatically converted. Build and device testing are still required.
 
 
 ## Icon source
