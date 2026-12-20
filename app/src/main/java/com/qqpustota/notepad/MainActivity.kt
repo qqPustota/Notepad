@@ -40,7 +40,6 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import java.io.ByteArrayOutputStream
-import java.nio.charset.Charset
 import java.nio.charset.StandardCharsets
 
 class MainActivity : ComponentActivity() {
@@ -130,8 +129,7 @@ private fun NotepadApp(incoming: Intent?) {
                             encoding = "UTF-8"
                             decoder.decode(java.nio.ByteBuffer.wrap(bytes)).toString()
                         } catch (_: Exception) {
-                            encoding = "Windows-1252"
-                            String(bytes, Charset.forName("windows-1252"))
+                            error("Файл не является корректным UTF-8. Поддерживаются UTF-8 и UTF-16 LE/BE.")
                         }
                     }
                 }
@@ -152,13 +150,6 @@ private fun NotepadApp(incoming: Intent?) {
     fun encodedBytes(): ByteArray = when (encoding) {
         "UTF-16 LE" -> text.toByteArray(StandardCharsets.UTF_16LE).let { byteArrayOf(0xFF.toByte(), 0xFE.toByte()) + it }
         "UTF-16 BE" -> text.toByteArray(StandardCharsets.UTF_16BE).let { byteArrayOf(0xFE.toByte(), 0xFF.toByte()) + it }
-        "Windows-1252" -> {
-            val buffer = Charset.forName("windows-1252").newEncoder()
-                .onMalformedInput(java.nio.charset.CodingErrorAction.REPORT)
-                .onUnmappableCharacter(java.nio.charset.CodingErrorAction.REPORT)
-                .encode(java.nio.CharBuffer.wrap(text))
-            ByteArray(buffer.remaining()).also { buffer.get(it) }
-        }
         else -> text.toByteArray(StandardCharsets.UTF_8)
     }
     val saveLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri ->
@@ -379,7 +370,7 @@ private fun NotepadApp(incoming: Intent?) {
         title = { Text("Кодировка файла") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                listOf("UTF-8", "UTF-16 LE", "UTF-16 BE", "Windows-1252").forEach { option ->
+                listOf("UTF-8", "UTF-16 LE", "UTF-16 BE").forEach { option ->
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         RadioButton(selected = encoding == option, onClick = { encoding = option })
                         Text(option, modifier = Modifier.padding(start = 8.dp))
