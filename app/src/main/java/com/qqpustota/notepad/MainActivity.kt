@@ -21,6 +21,12 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.KeyboardCapitalization
@@ -92,7 +98,29 @@ private fun NotepadApp(incoming: Intent?) {
                 bytes.size >= 3 && bytes[0] == 0xEF.toByte() && bytes[1] == 0xBB.toByte() && bytes[2] == 0xBF.toByte() -> {
                     encoding = "UTF-8"; String(bytes, 3, bytes.size - 3, StandardCharsets.UTF_8)
                 }
-                else -> { encoding = "UTF-8"; String(bytes, StandardCharsets.UTF_8) }
+                else -> {
+                    val evenNuls = bytes.indices.count { it % 2 == 0 && bytes[it] == 0.toByte() }
+                    val oddNuls = bytes.indices.count { it % 2 == 1 && bytes[it] == 0.toByte() }
+                    if (bytes.size > 8 && (evenNuls + oddNuls) > bytes.size / 8) {
+                        if (oddNuls > evenNuls) {
+                            encoding = "UTF-16 LE"; String(bytes, StandardCharsets.UTF_16LE)
+                        } else {
+                            encoding = "UTF-16 BE"; String(bytes, StandardCharsets.UTF_16BE)
+                        }
+                    } else {
+                        if (bytes.any { it == 0.toByte() }) error("Файл содержит бинарные данные и не похож на обычный текст.")
+                        try {
+                            val decoder = StandardCharsets.UTF_8.newDecoder()
+                                .onMalformedInput(java.nio.charset.CodingErrorAction.REPORT)
+                                .onUnmappableCharacter(java.nio.charset.CodingErrorAction.REPORT)
+                            encoding = "UTF-8"
+                            decoder.decode(java.nio.ByteBuffer.wrap(bytes)).toString()
+                        } catch (_: Exception) {
+                            encoding = "Windows-1252"
+                            String(bytes, Charset.forName("windows-1252"))
+                        }
+                    }
+                }
             }
             text = decoded
             savedText = decoded
@@ -142,6 +170,22 @@ private fun NotepadApp(incoming: Intent?) {
 
     MaterialTheme(colorScheme = lightColorScheme(primary = Color(0xFF1768B3), surface = Color(0xFFF8F9FB))) {
         Scaffold(
+            modifier = Modifier.onPreviewKeyEvent { event ->
+                if (event.type == KeyEventType.KeyDown && event.isCtrlPressed) {
+                    when (event.key) {
+                        Key.N -> { fileName = "Новый документ.txt"; createDialog = true; true }
+                        Key.O -> { openLauncher.launch(arrayOf("*/*")); true }
+                        Key.S -> { saveCurrent(); true }
+                        Key.F -> { replaceMode = false; searchDialog = true; true }
+                        Key.H -> { replaceMode = true; searchDialog = true; true }
+                        Key.Z -> { if (undo.isNotEmpty()) { redo.add(Snapshot(text)); text = undo.removeAt(undo.lastIndex).text }; true }
+                        Key.Y -> { if (redo.isNotEmpty()) { undo.add(Snapshot(text)); text = redo.removeAt(redo.lastIndex).text }; true }
+                        Key.Plus, Key.Equals -> { fontSize = (fontSize + 1).coerceAtMost(36); true }
+                        Key.Minus -> { fontSize = (fontSize - 1).coerceAtLeast(10); true }
+                        else -> false
+                    }
+                } else false
+            },
             topBar = {
                 TopAppBar(
                     title = {
