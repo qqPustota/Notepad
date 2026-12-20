@@ -161,7 +161,12 @@ private fun NotepadApp(incoming: Intent?) {
             when (incoming.action) {
                 Intent.ACTION_VIEW, Intent.ACTION_EDIT -> incoming.data?.let { openUri(it) }
                 Intent.ACTION_SEND -> {
-                    val shared = if (android.os.Build.VERSION.SDK_INT >= 33) incoming.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java) else @Suppress("DEPRECATION") (incoming.getParcelableExtra(Intent.EXTRA_STREAM) as? Uri)
+                    @Suppress("DEPRECATION")
+                    val shared: Uri? = if (android.os.Build.VERSION.SDK_INT >= 33) {
+                        incoming.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
+                    } else {
+                        incoming.getParcelableExtra(Intent.EXTRA_STREAM) as? Uri
+                    }
                     if (shared != null) openUri(shared) else text = incoming.getStringExtra(Intent.EXTRA_TEXT).orEmpty()
                 }
             }
@@ -180,7 +185,7 @@ private fun NotepadApp(incoming: Intent?) {
                         Key.H -> { replaceMode = true; searchDialog = true; true }
                         Key.Z -> { if (undo.isNotEmpty()) { redo.add(Snapshot(text)); text = undo.removeAt(undo.lastIndex).text }; true }
                         Key.Y -> { if (redo.isNotEmpty()) { undo.add(Snapshot(text)); text = redo.removeAt(redo.lastIndex).text }; true }
-                        Key.Plus, Key.Equals -> { fontSize = (fontSize + 1).coerceAtMost(36); true }
+                        Key.Equals -> { fontSize = (fontSize + 1).coerceAtMost(36); true }
                         Key.Minus -> { fontSize = (fontSize - 1).coerceAtLeast(10); true }
                         else -> false
                     }
