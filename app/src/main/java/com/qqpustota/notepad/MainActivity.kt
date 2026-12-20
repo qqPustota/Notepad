@@ -278,7 +278,7 @@ private fun NotepadApp(incoming: Intent?) {
                     }
                     BasicTextField(
                         value = editorValue,
-                        onValueChange = { pushUndo(); editorValue = it },
+                        onValueChange = { newValue: TextFieldValue -> pushUndo(); editorValue = newValue },
                         modifier = Modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 10.dp).focusRequester(editorFocusRequester)
                             .verticalScroll(rememberScrollState())
                             .then(if (!wordWrap) Modifier.horizontalScroll(rememberScrollState()) else Modifier),
