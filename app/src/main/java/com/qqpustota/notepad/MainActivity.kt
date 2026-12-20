@@ -1,0 +1,278 @@
+package com.qqpustota.notepad
+
+import android.content.Intent
+import android.net.Uri
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.platform.LocalContext
+import java.io.ByteArrayOutputStream
+import java.nio.charset.Charset
+import java.nio.charset.StandardCharsets
+
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContent { NotepadApp(intent) }
+    }
+}
+
+private data class Snapshot(val text: String)
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun NotepadApp(incoming: Intent?) {
+    val context = LocalContext.current
+    var text by remember { mutableStateOf("") }
+    var savedText by remember { mutableStateOf("") }
+    var title by remember { mutableStateOf("Безымянный") }
+    var currentUri by remember { mutableStateOf<Uri?>(null) }
+    var encoding by remember { mutableStateOf("UTF-8") }
+    var fontSize by remember { mutableIntStateOf(16) }
+    var wordWrap by remember { mutableStateOf(true) }
+    var showLineNumbers by remember { mutableStateOf(false) }
+    var menuOpen by remember { mutableStateOf(false) }
+    var createDialog by remember { mutableStateOf(false) }
+    var fileName by remember { mutableStateOf("Новый документ.txt") }
+    var searchDialog by remember { mutableStateOf(false) }
+    var replaceMode by remember { mutableStateOf(false) }
+    var searchText by remember { mutableStateOf("") }
+    var replaceText by remember { mutableStateOf("") }
+    var gotoDialog by remember { mutableStateOf(false) }
+    var gotoLine by remember { mutableStateOf("1") }
+    var statusDialog by remember { mutableStateOf(false) }
+    var notice by remember { mutableStateOf<String?>(null) }
+    val undo = remember { mutableStateListOf<Snapshot>() }
+    val redo = remember { mutableStateListOf<Snapshot>() }
+    var lastIncomingHandled by remember { mutableStateOf(false) }
+    val dirty = text != savedText
+
+    fun pushUndo() {
+        if (undo.lastOrNull()?.text != text) {
+            undo.add(Snapshot(text))
+            if (undo.size > 100) undo.removeAt(0)
+            redo.clear()
+        }
+    }
+    fun openUri(uri: Uri) {
+        try {
+            val bytes = context.contentResolver.openInputStream(uri)?.use { input ->
+                val out = ByteArrayOutputStream()
+                input.copyTo(out)
+                out.toByteArray()
+            } ?: error("Не удалось прочитать файл")
+            val decoded = when {
+                bytes.size >= 2 && bytes[0] == 0xFF.toByte() && bytes[1] == 0xFE.toByte() -> {
+                    encoding = "UTF-16 LE"; String(bytes, 2, bytes.size - 2, StandardCharsets.UTF_16LE)
+                }
+                bytes.size >= 2 && bytes[0] == 0xFE.toByte() && bytes[1] == 0xFF.toByte() -> {
+                    encoding = "UTF-16 BE"; String(bytes, 2, bytes.size - 2, StandardCharsets.UTF_16BE)
+                }
+                bytes.size >= 3 && bytes[0] == 0xEF.toByte() && bytes[1] == 0xBB.toByte() && bytes[2] == 0xBF.toByte() -> {
+                    encoding = "UTF-8"; String(bytes, 3, bytes.size - 3, StandardCharsets.UTF_8)
+                }
+                else -> { encoding = "UTF-8"; String(bytes, StandardCharsets.UTF_8) }
+            }
+            text = decoded
+            savedText = decoded
+            currentUri = uri
+            title = uri.lastPathSegment?.substringAfterLast('/') ?: "Документ"
+            undo.clear(); redo.clear()
+        } catch (e: Exception) { notice = "Не удалось открыть файл: ${e.message}" }
+    }
+    val openLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            try { context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION) } catch (_: Exception) {}
+            openUri(uri)
+        }
+    }
+    val saveLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri ->
+        if (uri != null) {
+            currentUri = uri
+            title = uri.lastPathSegment?.substringAfterLast('/') ?: fileName
+            try {
+                context.contentResolver.openOutputStream(uri, "wt")?.use { it.write(text.toByteArray(StandardCharsets.UTF_8)) }
+                savedText = text
+                encoding = "UTF-8"
+                notice = "Файл сохранён"
+            } catch (e: Exception) { notice = "Ошибка сохранения: ${e.message}" }
+        }
+    }
+    fun saveCurrent() {
+        val uri = currentUri
+        if (uri == null) saveLauncher.launch(if (title.contains('.')) title else "$title.txt")
+        else try {
+            context.contentResolver.openOutputStream(uri, "wt")?.use { it.write(text.toByteArray(StandardCharsets.UTF_8)) }
+            savedText = text; encoding = "UTF-8"; notice = "Файл сохранён"
+        } catch (e: Exception) { notice = "Ошибка сохранения: ${e.message}" }
+    }
+    LaunchedEffect(incoming) {
+        if (!lastIncomingHandled && incoming != null) {
+            lastIncomingHandled = true
+            when (incoming.action) {
+                Intent.ACTION_VIEW, Intent.ACTION_EDIT -> incoming.data?.let { openUri(it) }
+                Intent.ACTION_SEND -> {
+                    val shared = if (android.os.Build.VERSION.SDK_INT >= 33) incoming.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java) else @Suppress("DEPRECATION") (incoming.getParcelableExtra(Intent.EXTRA_STREAM) as? Uri)
+                    if (shared != null) openUri(shared) else text = incoming.getStringExtra(Intent.EXTRA_TEXT).orEmpty()
+                }
+            }
+        }
+    }
+
+    MaterialTheme(colorScheme = lightColorScheme(primary = Color(0xFF1768B3), surface = Color(0xFFF8F9FB))) {
+        Scaffold(
+            topBar = {
+                TopAppBar(
+                    title = {
+                        Column {
+                            Text(title + if (dirty) " *" else "", fontSize = 17.sp)
+                            Text("Блокнот", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    },
+                    actions = {
+                        IconButton(onClick = { createDialog = true }) { Icon(Icons.Default.Add, "Создать") }
+                        IconButton(onClick = { openLauncher.launch(arrayOf("*/*")) }) { Icon(Icons.Default.FolderOpen, "Открыть") }
+                        IconButton(onClick = { saveCurrent() }) { Icon(Icons.Default.Save, "Сохранить") }
+                        Box {
+                            IconButton(onClick = { menuOpen = true }) { Icon(Icons.Default.MoreVert, "Меню") }
+                            DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                                DropdownMenuItem(text = { Text("Создать") }, onClick = { menuOpen = false; fileName = "Новый документ.txt"; createDialog = true }, leadingIcon = { Icon(Icons.Default.NoteAdd, null) })
+                                DropdownMenuItem(text = { Text("Открыть…") }, onClick = { menuOpen = false; openLauncher.launch(arrayOf("*/*")) }, leadingIcon = { Icon(Icons.Default.FolderOpen, null) })
+                                DropdownMenuItem(text = { Text("Сохранить как…") }, onClick = { menuOpen = false; fileName = if (title.contains('.')) title else "$title.txt"; saveLauncher.launch(fileName) }, leadingIcon = { Icon(Icons.Default.SaveAs, null) })
+                                HorizontalDivider()
+                                DropdownMenuItem(text = { Text("Найти…") }, onClick = { menuOpen = false; replaceMode = false; searchDialog = true }, leadingIcon = { Icon(Icons.Default.Search, null) })
+                                DropdownMenuItem(text = { Text("Заменить…") }, onClick = { menuOpen = false; replaceMode = true; searchDialog = true }, leadingIcon = { Icon(Icons.Default.FindReplace, null) })
+                                DropdownMenuItem(text = { Text("Перейти к строке…") }, onClick = { menuOpen = false; gotoDialog = true })
+                                HorizontalDivider()
+                                DropdownMenuItem(text = { Text(if (wordWrap) "Отключить перенос строк" else "Включить перенос строк") }, onClick = { wordWrap = !wordWrap; menuOpen = false })
+                                DropdownMenuItem(text = { Text(if (showLineNumbers) "Скрыть номера строк" else "Показать номера строк") }, onClick = { showLineNumbers = !showLineNumbers; menuOpen = false })
+                                DropdownMenuItem(text = { Text("Статистика документа") }, onClick = { menuOpen = false; statusDialog = true })
+                            }
+                        }
+                    }
+                )
+            },
+            bottomBar = {
+                Row(Modifier.fillMaxWidth().background(Color(0xFFE9EDF2)).padding(horizontal = 12.dp, vertical = 7.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text("Строка ${text.take(text.length).count { it == '\n' } + 1}  •  ${text.length} символов", fontSize = 11.sp, color = Color.DarkGray)
+                    Text("$encoding  •  Android", fontSize = 11.sp, color = Color.DarkGray)
+                }
+            }
+        ) { padding ->
+            Column(Modifier.fillMaxSize().padding(padding).background(Color.White)) {
+                Row(Modifier.fillMaxWidth().background(Color(0xFFF2F4F7)).padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    TextButton(onClick = { if (undo.isNotEmpty()) { redo.add(Snapshot(text)); text = undo.removeAt(undo.lastIndex).text } }, enabled = undo.isNotEmpty()) { Text("Отменить") }
+                    TextButton(onClick = { if (redo.isNotEmpty()) { undo.add(Snapshot(text)); text = redo.removeAt(redo.lastIndex).text } }, enabled = redo.isNotEmpty()) { Text("Повторить") }
+                    Spacer(Modifier.weight(1f))
+                    IconButton(onClick = { fontSize = (fontSize - 1).coerceAtLeast(10) }) { Icon(Icons.Default.Remove, "Уменьшить") }
+                    Text("$fontSize", fontSize = 12.sp)
+                    IconButton(onClick = { fontSize = (fontSize + 1).coerceAtMost(36) }) { Icon(Icons.Default.Add, "Увеличить") }
+                }
+                Row(Modifier.fillMaxSize()) {
+                    if (showLineNumbers) {
+                        val count = text.count { it == '\n' } + 1
+                        Column(Modifier.background(Color(0xFFF7F8FA)).padding(horizontal = 7.dp, vertical = 10.dp)) {
+                            (1..count.coerceAtMost(5000)).forEach { Text("$it", color = Color.LightGray, fontSize = fontSize.sp, lineHeight = (fontSize + 6).sp) }
+                        }
+                    }
+                    BasicTextField(
+                        value = text,
+                        onValueChange = { pushUndo(); text = it },
+                        modifier = Modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 10.dp)
+                            .verticalScroll(rememberScrollState())
+                            .then(if (!wordWrap) Modifier.horizontalScroll(rememberScrollState()) else Modifier),
+                        textStyle = TextStyle(fontFamily = FontFamily.Monospace, fontSize = fontSize.sp, lineHeight = (fontSize + 6).sp, color = Color(0xFF202124)),
+                        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+                        decorationBox = { inner ->
+                            Box {
+                                if (text.isEmpty()) Text("Начните вводить текст…", color = Color.LightGray, fontSize = fontSize.sp)
+                                inner()
+                            }
+                        }
+                    )
+                }
+            }
+        }
+    }
+
+    if (createDialog) AlertDialog(
+        onDismissRequest = { createDialog = false },
+        title = { Text("Создать текстовый файл") },
+        text = {
+            Column {
+                Text("Имя файла и расширение", fontSize = 13.sp)
+                Spacer(Modifier.height(8.dp))
+                OutlinedTextField(value = fileName, onValueChange = { fileName = it }, singleLine = true, placeholder = { Text("Новый документ.txt") })
+                Text("Расширение можно изменить прямо в имени файла.", fontSize = 11.sp, color = Color.Gray)
+            }
+        },
+        confirmButton = { TextButton(onClick = {
+            val name = fileName.trim().ifBlank { "Новый документ.txt" }
+            text = ""; savedText = ""; currentUri = null; title = name; undo.clear(); redo.clear()
+            createDialog = false
+            saveLauncher.launch(name)
+        }) { Text("Создать и сохранить") } },
+        dismissButton = { TextButton(onClick = { createDialog = false }) { Text("Отмена") } }
+    )
+
+    if (searchDialog) AlertDialog(
+        onDismissRequest = { searchDialog = false },
+        title = { Text(if (replaceMode) "Найти и заменить" else "Найти") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(value = searchText, onValueChange = { searchText = it }, label = { Text("Найти") }, singleLine = true)
+                if (replaceMode) OutlinedTextField(value = replaceText, onValueChange = { replaceText = it }, label = { Text("Заменить на") }, singleLine = true)
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                if (searchText.isNotEmpty()) {
+                    if (replaceMode) { pushUndo(); text = text.replace(searchText, replaceText) }
+                    else {
+                        val index = text.indexOf(searchText)
+                        if (index >= 0) notice = "Найдено в позиции ${index + 1}" else notice = "Совпадений не найдено"
+                    }
+                }
+                searchDialog = false
+            }) { Text(if (replaceMode) "Заменить все" else "Найти") }
+        },
+        dismissButton = { TextButton(onClick = { searchDialog = false }) { Text("Закрыть") } }
+    )
+
+    if (gotoDialog) AlertDialog(
+        onDismissRequest = { gotoDialog = false },
+        title = { Text("Перейти к строке") },
+        text = { OutlinedTextField(value = gotoLine, onValueChange = { gotoLine = it.filter(Char::isDigit) }, label = { Text("Номер строки") }, singleLine = true) },
+        confirmButton = { TextButton(onClick = { val n = gotoLine.toIntOrNull() ?: 1; val pos = text.split('\n').take((n - 1).coerceAtLeast(0)).sumOf { it.length + 1 }.coerceAtMost(text.length); notice = "Строка $n начинается с позиции ${pos + 1}"; gotoDialog = false }) { Text("Перейти") } },
+        dismissButton = { TextButton(onClick = { gotoDialog = false }) { Text("Отмена") } }
+    )
+
+    if (statusDialog) AlertDialog(
+        onDismissRequest = { statusDialog = false },
+        title = { Text("Статистика документа") },
+        text = { Text("Символов: ${text.length}\nСлов: ${text.trim().split(Regex("\\s+")).count { it.isNotBlank() }}\nСтрок: ${text.count { it == '\n' } + 1}\nКодировка: $encoding") },
+        confirmButton = { TextButton(onClick = { statusDialog = false }) { Text("ОК") } }
+    )
+    if (notice != null) AlertDialog(onDismissRequest = { notice = null }, text = { Text(notice.orEmpty()) }, confirmButton = { TextButton(onClick = { notice = null }) { Text("ОК") } })
+}
