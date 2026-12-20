@@ -159,7 +159,7 @@ private fun NotepadApp(incoming: Intent?) {
         val uri = currentUri
         if (uri == null) saveLauncher.launch(if (title.contains('.')) title else "$title.txt")
         else try {
-            context.contentResolver.openOutputStream(uri, "wt")?.use { it.write(text.toByteArray(StandardCharsets.UTF_8)) }
+            context.contentResolver.openOutputStream(uri, "wt")?.use { it.write(encodedBytes()) }
             savedText = text; notice = "Файл сохранён"
         } catch (e: Exception) { notice = "Ошибка сохранения: ${e.message}" }
     }
