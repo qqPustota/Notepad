@@ -223,7 +223,7 @@ private fun NotepadApp(incoming: Intent?) {
                     title = {
                         Column {
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Image(painterResource(R.drawable.ic_notepad), contentDescription = "Notepad", modifier = Modifier.size(28.dp))
+                                Image(painterResource(R.drawable.ic_launcher_legacy), contentDescription = "Notepad", modifier = Modifier.size(28.dp))
                                 Column {
                                     Text(title + if (dirty) " *" else "", fontSize = 17.sp)
                                     Text("Блокнот", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
