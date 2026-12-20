@@ -138,6 +138,12 @@ private fun NotepadApp(incoming: Intent?) {
             openUri(uri)
         }
     }
+    fun encodedBytes(): ByteArray = when (encoding) {
+        "UTF-16 LE" -> text.toByteArray(StandardCharsets.UTF_16LE).let { byteArrayOf(0xFF.toByte(), 0xFE.toByte()) + it }
+        "UTF-16 BE" -> text.toByteArray(StandardCharsets.UTF_16BE).let { byteArrayOf(0xFE.toByte(), 0xFF.toByte()) + it }
+        "Windows-1252" -> text.toByteArray(Charset.forName("windows-1252"))
+        else -> text.toByteArray(StandardCharsets.UTF_8)
+    }
     val saveLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri ->
         if (uri != null) {
             currentUri = uri
@@ -148,12 +154,6 @@ private fun NotepadApp(incoming: Intent?) {
                 notice = "Файл сохранён"
             } catch (e: Exception) { notice = "Ошибка сохранения: ${e.message}" }
         }
-    }
-    fun encodedBytes(): ByteArray = when (encoding) {
-        "UTF-16 LE" -> text.toByteArray(StandardCharsets.UTF_16LE).let { byteArrayOf(0xFF.toByte(), 0xFE.toByte()) + it }
-        "UTF-16 BE" -> text.toByteArray(StandardCharsets.UTF_16BE).let { byteArrayOf(0xFE.toByte(), 0xFF.toByte()) + it }
-        "Windows-1252" -> text.toByteArray(Charset.forName("windows-1252"))
-        else -> text.toByteArray(StandardCharsets.UTF_8)
     }
     fun saveCurrent() {
         val uri = currentUri
