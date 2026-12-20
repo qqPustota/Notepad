@@ -7,6 +7,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
@@ -33,6 +34,7 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import java.io.ByteArrayOutputStream
 import java.nio.charset.Charset
 import java.nio.charset.StandardCharsets
@@ -68,6 +70,7 @@ private fun NotepadApp(incoming: Intent?) {
     var gotoDialog by remember { mutableStateOf(false) }
     var gotoLine by remember { mutableStateOf("1") }
     var statusDialog by remember { mutableStateOf(false) }
+    var encodingDialog by remember { mutableStateOf(false) }
     var notice by remember { mutableStateOf<String?>(null) }
     val undo = remember { mutableStateListOf<Snapshot>() }
     val redo = remember { mutableStateListOf<Snapshot>() }
@@ -140,19 +143,24 @@ private fun NotepadApp(incoming: Intent?) {
             currentUri = uri
             title = uri.lastPathSegment?.substringAfterLast('/') ?: fileName
             try {
-                context.contentResolver.openOutputStream(uri, "wt")?.use { it.write(text.toByteArray(StandardCharsets.UTF_8)) }
+                context.contentResolver.openOutputStream(uri, "wt")?.use { it.write(encodedBytes()) }
                 savedText = text
-                encoding = "UTF-8"
                 notice = "Файл сохранён"
             } catch (e: Exception) { notice = "Ошибка сохранения: ${e.message}" }
         }
+    }
+    fun encodedBytes(): ByteArray = when (encoding) {
+        "UTF-16 LE" -> text.toByteArray(StandardCharsets.UTF_16LE).let { byteArrayOf(0xFF.toByte(), 0xFE.toByte()) + it }
+        "UTF-16 BE" -> text.toByteArray(StandardCharsets.UTF_16BE).let { byteArrayOf(0xFE.toByte(), 0xFF.toByte()) + it }
+        "Windows-1252" -> text.toByteArray(Charset.forName("windows-1252"))
+        else -> text.toByteArray(StandardCharsets.UTF_8)
     }
     fun saveCurrent() {
         val uri = currentUri
         if (uri == null) saveLauncher.launch(if (title.contains('.')) title else "$title.txt")
         else try {
             context.contentResolver.openOutputStream(uri, "wt")?.use { it.write(text.toByteArray(StandardCharsets.UTF_8)) }
-            savedText = text; encoding = "UTF-8"; notice = "Файл сохранён"
+            savedText = text; notice = "Файл сохранён"
         } catch (e: Exception) { notice = "Ошибка сохранения: ${e.message}" }
     }
     LaunchedEffect(incoming) {
@@ -173,7 +181,7 @@ private fun NotepadApp(incoming: Intent?) {
         }
     }
 
-    MaterialTheme(colorScheme = lightColorScheme(primary = Color(0xFF1768B3), surface = Color(0xFFF8F9FB))) {
+    MaterialTheme(colorScheme = lightColorScheme(primary = Color(0xFF0067C0), surface = Color(0xFFF8F9FB))) {
         Scaffold(
             modifier = Modifier.onPreviewKeyEvent { event ->
                 if (event.type == KeyEventType.KeyDown && event.isCtrlPressed) {
@@ -195,8 +203,13 @@ private fun NotepadApp(incoming: Intent?) {
                 TopAppBar(
                     title = {
                         Column {
-                            Text(title + if (dirty) " *" else "", fontSize = 17.sp)
-                            Text("Блокнот", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Image(painterResource(R.drawable.ic_notepad), contentDescription = "Notepad", modifier = Modifier.size(28.dp))
+                                Column {
+                                    Text(title + if (dirty) " *" else "", fontSize = 17.sp)
+                                    Text("Блокнот", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                            }
                         }
                     },
                     actions = {
@@ -206,8 +219,6 @@ private fun NotepadApp(incoming: Intent?) {
                         Box {
                             IconButton(onClick = { menuOpen = true }) { Icon(Icons.Default.MoreVert, "Меню") }
                             DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                                DropdownMenuItem(text = { Text("Создать") }, onClick = { menuOpen = false; fileName = "Новый документ.txt"; createDialog = true }, leadingIcon = { Icon(Icons.Default.NoteAdd, null) })
-                                DropdownMenuItem(text = { Text("Открыть…") }, onClick = { menuOpen = false; openLauncher.launch(arrayOf("*/*")) }, leadingIcon = { Icon(Icons.Default.FolderOpen, null) })
                                 DropdownMenuItem(text = { Text("Сохранить как…") }, onClick = { menuOpen = false; fileName = if (title.contains('.')) title else "$title.txt"; saveLauncher.launch(fileName) }, leadingIcon = { Icon(Icons.Default.SaveAs, null) })
                                 HorizontalDivider()
                                 DropdownMenuItem(text = { Text("Найти…") }, onClick = { menuOpen = false; replaceMode = false; searchDialog = true }, leadingIcon = { Icon(Icons.Default.Search, null) })
@@ -216,6 +227,7 @@ private fun NotepadApp(incoming: Intent?) {
                                 HorizontalDivider()
                                 DropdownMenuItem(text = { Text(if (wordWrap) "Отключить перенос строк" else "Включить перенос строк") }, onClick = { wordWrap = !wordWrap; menuOpen = false })
                                 DropdownMenuItem(text = { Text(if (showLineNumbers) "Скрыть номера строк" else "Показать номера строк") }, onClick = { showLineNumbers = !showLineNumbers; menuOpen = false })
+                                DropdownMenuItem(text = { Text("Кодировка: $encoding") }, onClick = { menuOpen = false; encodingDialog = true })
                                 DropdownMenuItem(text = { Text("Статистика документа") }, onClick = { menuOpen = false; statusDialog = true })
                             }
                         }
@@ -230,9 +242,9 @@ private fun NotepadApp(incoming: Intent?) {
             }
         ) { padding ->
             Column(Modifier.fillMaxSize().padding(padding).background(Color.White)) {
-                Row(Modifier.fillMaxWidth().background(Color(0xFFF2F4F7)).padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    TextButton(onClick = { if (undo.isNotEmpty()) { redo.add(Snapshot(text)); text = undo.removeAt(undo.lastIndex).text } }, enabled = undo.isNotEmpty()) { Text("Отменить") }
-                    TextButton(onClick = { if (redo.isNotEmpty()) { undo.add(Snapshot(text)); text = redo.removeAt(redo.lastIndex).text } }, enabled = redo.isNotEmpty()) { Text("Повторить") }
+                Row(Modifier.fillMaxWidth().background(Color(0xFFF2F4F7)).padding(horizontal = 8.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(onClick = { if (undo.isNotEmpty()) { redo.add(Snapshot(text)); text = undo.removeAt(undo.lastIndex).text } }, enabled = undo.isNotEmpty()) { Icon(Icons.Default.Undo, "Отменить") }
+                    IconButton(onClick = { if (redo.isNotEmpty()) { undo.add(Snapshot(text)); text = redo.removeAt(redo.lastIndex).text } }, enabled = redo.isNotEmpty()) { Icon(Icons.Default.Redo, "Повторить") }
                     Spacer(Modifier.weight(1f))
                     IconButton(onClick = { fontSize = (fontSize - 1).coerceAtLeast(10) }) { Icon(Icons.Default.Remove, "Уменьшить") }
                     Text("$fontSize", fontSize = 12.sp)
@@ -300,7 +312,8 @@ private fun NotepadApp(incoming: Intent?) {
                     if (replaceMode) { pushUndo(); text = text.replace(searchText, replaceText) }
                     else {
                         val index = text.indexOf(searchText)
-                        if (index >= 0) notice = "Найдено в позиции ${index + 1}" else notice = "Совпадений не найдено"
+                        val count = Regex(Regex.escape(searchText)).findAll(text).count()
+                        if (index >= 0) notice = "Найдено совпадений: $count. Первое — позиция ${index + 1}" else notice = "Совпадений не найдено"
                     }
                 }
                 searchDialog = false
@@ -315,6 +328,23 @@ private fun NotepadApp(incoming: Intent?) {
         text = { OutlinedTextField(value = gotoLine, onValueChange = { gotoLine = it.filter(Char::isDigit) }, label = { Text("Номер строки") }, singleLine = true) },
         confirmButton = { TextButton(onClick = { val n = gotoLine.toIntOrNull() ?: 1; val pos = text.split('\n').take((n - 1).coerceAtLeast(0)).sumOf { it.length + 1 }.coerceAtMost(text.length); notice = "Строка $n начинается с позиции ${pos + 1}"; gotoDialog = false }) { Text("Перейти") } },
         dismissButton = { TextButton(onClick = { gotoDialog = false }) { Text("Отмена") } }
+    )
+
+    if (encodingDialog) AlertDialog(
+        onDismissRequest = { encodingDialog = false },
+        title = { Text("Кодировка файла") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                listOf("UTF-8", "UTF-16 LE", "UTF-16 BE", "Windows-1252").forEach { option ->
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        RadioButton(selected = encoding == option, onClick = { encoding = option })
+                        Text(option, modifier = Modifier.padding(start = 8.dp))
+                    }
+                }
+                Text("Выбранная кодировка будет применяться при следующем сохранении.", fontSize = 12.sp, color = Color.Gray)
+            }
+        },
+        confirmButton = { TextButton(onClick = { encodingDialog = false }) { Text("Готово") } }
     )
 
     if (statusDialog) AlertDialog(
