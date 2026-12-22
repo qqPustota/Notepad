@@ -1,6 +1,6 @@
 # Windows-style Notepad for Android
 
-An offline Android text editor inspired by Windows Notepad. Package: `com.qqpustota.notepad`. Current app version: **1.1.3**.
+An offline Android text editor inspired by Windows Notepad. Package: `com.qqpustota.notepad`. Current app version: **1.1.4**.
 
 ## Current implementation
 
@@ -14,7 +14,8 @@ An offline Android text editor inspired by Windows Notepad. Package: `com.qqpust
 - Basic binary-content rejection instead of blindly displaying files containing NUL bytes.
 - Undo/redo history, find with match count, replace-all, go-to-line position, word wrap toggle, line-number toggle, document statistics, and font-size controls.
 - Simplified command layout with one primary location for New/Open/Save, a compact editing toolbar, and the launcher artwork supplied for this project.
-- Hardware keyboard shortcuts: Ctrl+N/O/S/F/H/Z/Y and Ctrl+Plus/Minus (device key mapping permitting).
+- Hardware keyboard shortcuts: Ctrl+N/O/S/F/H/P/A/Z/Y and Ctrl+Plus/Minus (device key mapping permitting).
+- Print through Android's system print service, with monospaced text layout and preserved line breaks.
 - No broad storage permission and no network permission; normal editing is offline.
 
 ## Build
@@ -31,7 +32,7 @@ A GitHub Actions workflow is included to build and upload the debug APK as an ar
 
 ## Current limitations
 
-This is an initial implementation, not yet a feature-for-feature Windows Notepad clone. The editor currently loads documents into memory. Find selects the first match and go-to-line moves the text cursor; the status bar reports the current cursor line and column. Print/page setup, tabs, and automated UI tests are not implemented yet. The editor keeps the whole document in memory, so very large files may use substantial RAM. The encoding selector supports UTF-8 and UTF-16 LE/BE. Files in other encodings are rejected with an explanation rather than silently converted. Print/page setup, tabs, and automated UI tests are not implemented. Device testing is still required.
+This is an initial implementation, not yet a feature-for-feature Windows Notepad clone. The editor currently loads documents into memory. Find selects the first match and go-to-line moves the text cursor; the status bar reports the current cursor line and column. Tabs and automated UI tests are not implemented yet. Printing is delegated to Android's system print service; page setup options are provided by the system print UI. The editor keeps the whole document in memory, so very large files may use substantial RAM. The encoding selector supports UTF-8 and UTF-16 LE/BE. Files in other encodings are rejected with an explanation rather than silently converted. Tabs and automated UI tests are not implemented. Printing uses Android's system print UI. Device testing is still required.
 
 
 ## Icon source
