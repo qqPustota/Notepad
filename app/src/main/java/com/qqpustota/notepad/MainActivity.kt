@@ -62,6 +62,8 @@ private fun NotepadApp(incoming: Intent?) {
     var title by remember { mutableStateOf("Безымянный") }
     var currentUri by remember { mutableStateOf<Uri?>(null) }
     var encoding by remember { mutableStateOf("UTF-8") }
+    var savedEncoding by remember { mutableStateOf("UTF-8") }
+    var pendingNewDocument by remember { mutableStateOf(false) }
     var fontSize by remember { mutableIntStateOf(16) }
     var wordWrap by remember { mutableStateOf(true) }
     var showLineNumbers by remember { mutableStateOf(false) }
@@ -80,7 +82,7 @@ private fun NotepadApp(incoming: Intent?) {
     val undo = remember { mutableStateListOf<Snapshot>() }
     val redo = remember { mutableStateListOf<Snapshot>() }
     var lastIncomingHandled by remember { mutableStateOf(false) }
-    val dirty = text != savedText
+    val dirty = text != savedText || encoding != savedEncoding
     var discardDialog by remember { mutableStateOf(false) }
     var pendingDiscardAction by remember { mutableStateOf<(() -> Unit)?>(null) }
     fun requestDiscard(action: () -> Unit) {
@@ -137,6 +139,7 @@ private fun NotepadApp(incoming: Intent?) {
             editorValue = TextFieldValue(decoded)
             savedText = decoded
             currentUri = uri
+            savedEncoding = encoding
             title = uri.lastPathSegment?.substringAfterLast('/') ?: "Документ"
             undo.clear(); redo.clear()
         } catch (e: Exception) { notice = "Не удалось открыть файл: ${e.message}" }
@@ -154,14 +157,28 @@ private fun NotepadApp(incoming: Intent?) {
     }
     val saveLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri ->
         if (uri != null) {
+            val creatingNew = pendingNewDocument
+            if (creatingNew) {
+                editorValue = TextFieldValue("")
+                savedText = ""
+                encoding = "UTF-8"
+                savedEncoding = "UTF-8"
+                undo.clear(); redo.clear()
+                title = fileName
+                pendingNewDocument = false
+            } else {
+                title = uri.lastPathSegment?.substringAfterLast('/') ?: fileName
+            }
             currentUri = uri
-            title = uri.lastPathSegment?.substringAfterLast('/') ?: fileName
             try {
                 val output = context.contentResolver.openOutputStream(uri, "wt") ?: error("Не удалось открыть файл для записи")
-                output.use { it.write(encodedBytes()) }
-                savedText = text
+                output.use { it.write(if (creatingNew) ByteArray(0) else encodedBytes()) }
+                savedText = if (creatingNew) "" else text
+                savedEncoding = encoding
                 notice = "Файл сохранён"
             } catch (e: Exception) { notice = "Ошибка сохранения: ${e.message}" }
+        } else {
+            pendingNewDocument = false
         }
     }
     fun saveCurrent() {
@@ -170,7 +187,7 @@ private fun NotepadApp(incoming: Intent?) {
         else try {
             val output = context.contentResolver.openOutputStream(uri, "wt") ?: error("Не удалось открыть файл для записи")
             output.use { it.write(encodedBytes()) }
-            savedText = text; notice = "Файл сохранён"
+            savedText = text; savedEncoding = encoding; notice = "Файл сохранён"
         } catch (e: Exception) { notice = "Ошибка сохранения: ${e.message}" }
     }
     LaunchedEffect(incoming) {
@@ -185,7 +202,13 @@ private fun NotepadApp(incoming: Intent?) {
                     } else {
                         incoming.getParcelableExtra(Intent.EXTRA_STREAM) as? Uri
                     }
-                    if (shared != null) openUri(shared) else editorValue = TextFieldValue(incoming.getStringExtra(Intent.EXTRA_TEXT).orEmpty())
+                    if (shared != null) openUri(shared) else {
+                        editorValue = TextFieldValue(incoming.getStringExtra(Intent.EXTRA_TEXT).orEmpty())
+                        savedText = ""
+                        currentUri = null
+                        title = "Безымянный"
+                        undo.clear(); redo.clear()
+                    }
                 }
             }
         }
@@ -214,7 +237,7 @@ private fun NotepadApp(incoming: Intent?) {
                     title = {
                         Column {
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Image(painterResource(R.drawable.ic_launcher_legacy), contentDescription = "Notepad", modifier = Modifier.size(28.dp))
+                                Image(painterResource(R.drawable.ic_launcher_user), contentDescription = "Notepad", modifier = Modifier.size(28.dp))
                                 Column {
                                     Text(title + if (dirty) " *" else "", fontSize = 17.sp)
                                     Text("Блокнот", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -246,7 +269,7 @@ private fun NotepadApp(incoming: Intent?) {
             },
             bottomBar = {
                 Row(Modifier.fillMaxWidth().background(Color(0xFFE9EDF2)).padding(horizontal = 12.dp, vertical = 7.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text("Строка ${text.take(text.length).count { it == '\n' } + 1}  •  ${text.length} символов", fontSize = 11.sp, color = Color.DarkGray)
+                    Text("Строка ${text.substring(0, editorValue.selection.start.coerceIn(0, text.length)).count { it == '\n' } + 1}  •  ${text.substring(0, editorValue.selection.start.coerceIn(0, text.length)).substringAfterLast('\n').length + 1}  •  ${text.length} символов", fontSize = 11.sp, color = Color.DarkGray)
                     Text("$encoding  •  Android", fontSize = 11.sp, color = Color.DarkGray)
                 }
             }
@@ -313,7 +336,7 @@ private fun NotepadApp(incoming: Intent?) {
         },
         confirmButton = { TextButton(onClick = {
             val name = fileName.trim().ifBlank { "Новый документ.txt" }
-            editorValue = TextFieldValue(""); savedText = ""; currentUri = null; title = name; undo.clear(); redo.clear()
+            pendingNewDocument = true
             createDialog = false
             saveLauncher.launch(name)
         }) { Text("Создать и сохранить") } },
