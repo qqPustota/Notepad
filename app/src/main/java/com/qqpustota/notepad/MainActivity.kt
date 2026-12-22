@@ -158,25 +158,28 @@ private fun NotepadApp(incoming: Intent?) {
     val saveLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri ->
         if (uri != null) {
             val creatingNew = pendingNewDocument
-            if (creatingNew) {
-                editorValue = TextFieldValue("")
-                savedText = ""
-                encoding = "UTF-8"
-                savedEncoding = "UTF-8"
-                undo.clear(); redo.clear()
-                title = fileName
-                pendingNewDocument = false
-            } else {
-                title = uri.lastPathSegment?.substringAfterLast('/') ?: fileName
-            }
-            currentUri = uri
             try {
                 val output = context.contentResolver.openOutputStream(uri, "wt") ?: error("Не удалось открыть файл для записи")
                 output.use { it.write(if (creatingNew) ByteArray(0) else encodedBytes()) }
-                savedText = if (creatingNew) "" else text
-                savedEncoding = encoding
+                if (creatingNew) {
+                    editorValue = TextFieldValue("")
+                    savedText = ""
+                    encoding = "UTF-8"
+                    savedEncoding = "UTF-8"
+                    undo.clear(); redo.clear()
+                    title = fileName
+                } else {
+                    savedText = text
+                    savedEncoding = encoding
+                    title = uri.lastPathSegment?.substringAfterLast('/') ?: fileName
+                }
+                currentUri = uri
+                pendingNewDocument = false
                 notice = "Файл сохранён"
-            } catch (e: Exception) { notice = "Ошибка сохранения: ${e.message}" }
+            } catch (e: Exception) {
+                pendingNewDocument = false
+                notice = "Ошибка сохранения: ${e.message}"
+            }
         } else {
             pendingNewDocument = false
         }
