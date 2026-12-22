@@ -140,6 +140,7 @@ private fun NotepadApp(incoming: Intent?) {
             redo.clear(); redo.addAll(next.redo)
         }
     }
+    LaunchedEffect(text, savedText, title, currentUri, encoding, savedEncoding) { storeActiveTab() }
     val dirty = text != savedText || encoding != savedEncoding
     var discardDialog by remember { mutableStateOf(false) }
     var pendingDiscardAction by remember { mutableStateOf<(() -> Unit)?>(null) }
@@ -391,8 +392,10 @@ private fun NotepadApp(incoming: Intent?) {
                                 )
                                 IconButton(onClick = {
                                     if (tabs.size > 1) {
-                                        if (tab.id == activeTabId && dirty) requestDiscard { closeTab(tab.id) }
-                                        else closeTab(tab.id)
+                                        if (tabDirty || (tab.id == activeTabId && dirty)) {
+                                            pendingDiscardAction = { closeTab(tab.id) }
+                                            discardDialog = true
+                                        } else closeTab(tab.id)
                                     }
                                 }, enabled = tabs.size > 1, modifier = Modifier.size(28.dp)) {
                                     Icon(Icons.Default.Close, "Закрыть вкладку", modifier = Modifier.size(15.dp))
