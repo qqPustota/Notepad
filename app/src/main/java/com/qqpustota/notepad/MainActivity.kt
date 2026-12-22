@@ -3,6 +3,10 @@ package com.qqpustota.notepad
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
+import android.print.PrintAttributes
+import android.print.PrintManager
+import android.webkit.WebView
+import android.webkit.WebViewClient
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -184,6 +188,32 @@ private fun NotepadApp(incoming: Intent?) {
             pendingNewDocument = false
         }
     }
+    fun printCurrentDocument() {
+        try {
+            val printTitle = title.ifBlank { "Notepad" }
+            val escaped = text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+            val html = """
+                <!doctype html>
+                <html><head><meta charset="utf-8"><style>
+                @page { margin: 18mm; }
+                body { font-family: monospace; font-size: 11pt; color: #111; }
+                pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+                </style></head><body><pre>$escaped</pre></body></html>
+            """.trimIndent()
+            val webView = WebView(context)
+            webView.settings.javaScriptEnabled = false
+            webView.webViewClient = object : WebViewClient() {
+                override fun onPageFinished(view: WebView, url: String) {
+                    val manager = context.getSystemService(android.content.Context.PRINT_SERVICE) as PrintManager
+                    manager.print(printTitle, view.createPrintDocumentAdapter(printTitle), PrintAttributes.Builder().build())
+                }
+            }
+            webView.loadDataWithBaseURL(null, html, "text/html", "UTF-8", null)
+        } catch (e: Exception) {
+            notice = "Не удалось открыть печать: ${e.message}"
+        }
+    }
+
     fun saveCurrent() {
         val uri = currentUri
         if (uri == null) saveLauncher.launch(if (title.contains('.')) title else "$title.txt")
@@ -225,6 +255,8 @@ private fun NotepadApp(incoming: Intent?) {
                         Key.N -> { requestDiscard { fileName = "Новый документ.txt"; createDialog = true }; true }
                         Key.O -> { requestDiscard { openLauncher.launch(arrayOf("*/*")) }; true }
                         Key.S -> { saveCurrent(); true }
+                        Key.P -> { printCurrentDocument(); true }
+                        Key.A -> { editorValue = editorValue.copy(selection = TextRange(0, text.length)); editorFocusRequester.requestFocus(); true }
                         Key.F -> { replaceMode = false; searchDialog = true; true }
                         Key.H -> { replaceMode = true; searchDialog = true; true }
                         Key.Z -> { if (undo.isNotEmpty()) { redo.add(Snapshot(text)); editorValue = TextFieldValue(undo.removeAt(undo.lastIndex).text) }; true }
@@ -257,6 +289,7 @@ private fun NotepadApp(incoming: Intent?) {
                             DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
                                 DropdownMenuItem(text = { Text("Сохранить как…") }, onClick = { menuOpen = false; fileName = if (title.contains('.')) title else "$title.txt"; saveLauncher.launch(fileName) }, leadingIcon = { Icon(Icons.Default.SaveAs, null) })
                                 HorizontalDivider()
+                                DropdownMenuItem(text = { Text("Печать…") }, onClick = { menuOpen = false; printCurrentDocument() }, leadingIcon = { Icon(Icons.Default.Print, null) })
                                 DropdownMenuItem(text = { Text("Найти…") }, onClick = { menuOpen = false; replaceMode = false; searchDialog = true }, leadingIcon = { Icon(Icons.Default.Search, null) })
                                 DropdownMenuItem(text = { Text("Заменить…") }, onClick = { menuOpen = false; replaceMode = true; searchDialog = true }, leadingIcon = { Icon(Icons.Default.FindReplace, null) })
                                 DropdownMenuItem(text = { Text("Перейти к строке…") }, onClick = { menuOpen = false; gotoDialog = true })
