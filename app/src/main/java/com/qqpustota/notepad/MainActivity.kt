@@ -54,6 +54,17 @@ class MainActivity : ComponentActivity() {
 }
 
 private data class Snapshot(val text: String)
+private data class EditorTab(
+    val id: Int,
+    var text: String = "",
+    var savedText: String = "",
+    var title: String = "Безымянный",
+    var uri: Uri? = null,
+    var encoding: String = "UTF-8",
+    var savedEncoding: String = "UTF-8",
+    val undo: MutableList<Snapshot> = mutableListOf(),
+    val redo: MutableList<Snapshot> = mutableListOf()
+)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -86,6 +97,49 @@ private fun NotepadApp(incoming: Intent?) {
     val undo = remember { mutableStateListOf<Snapshot>() }
     val redo = remember { mutableStateListOf<Snapshot>() }
     var lastIncomingHandled by remember { mutableStateOf(false) }
+    var nextTabId by remember { mutableIntStateOf(1) }
+    val tabs = remember { mutableStateListOf(EditorTab(0)) }
+    var activeTabId by remember { mutableIntStateOf(0) }
+    fun storeActiveTab() {
+        val tab = tabs.firstOrNull { it.id == activeTabId } ?: return
+        tab.text = text; tab.savedText = savedText; tab.title = title
+        tab.uri = currentUri; tab.encoding = encoding; tab.savedEncoding = savedEncoding
+        tab.undo.clear(); tab.undo.addAll(undo)
+        tab.redo.clear(); tab.redo.addAll(redo)
+    }
+    fun activateTab(id: Int) {
+        storeActiveTab()
+        val tab = tabs.firstOrNull { it.id == id } ?: return
+        activeTabId = id
+        editorValue = TextFieldValue(tab.text); savedText = tab.savedText
+        title = tab.title; currentUri = tab.uri
+        encoding = tab.encoding; savedEncoding = tab.savedEncoding
+        undo.clear(); undo.addAll(tab.undo)
+        redo.clear(); redo.addAll(tab.redo)
+    }
+    fun addTab() {
+        storeActiveTab()
+        val tab = EditorTab(id = nextTabId++)
+        tabs.add(tab); activeTabId = tab.id
+        editorValue = TextFieldValue(""); savedText = ""; title = "Безымянный"
+        currentUri = null; encoding = "UTF-8"; savedEncoding = "UTF-8"
+        undo.clear(); redo.clear()
+    }
+    fun closeTab(id: Int) {
+        val index = tabs.indexOfFirst { it.id == id }
+        if (index < 0 || tabs.size <= 1) return
+        if (id == activeTabId) storeActiveTab()
+        tabs.removeAt(index)
+        if (id == activeTabId) {
+            val next = tabs[index.coerceAtMost(tabs.lastIndex)]
+            activeTabId = next.id
+            editorValue = TextFieldValue(next.text); savedText = next.savedText
+            title = next.title; currentUri = next.uri
+            encoding = next.encoding; savedEncoding = next.savedEncoding
+            undo.clear(); undo.addAll(next.undo)
+            redo.clear(); redo.addAll(next.redo)
+        }
+    }
     val dirty = text != savedText || encoding != savedEncoding
     var discardDialog by remember { mutableStateOf(false) }
     var pendingDiscardAction by remember { mutableStateOf<(() -> Unit)?>(null) }
