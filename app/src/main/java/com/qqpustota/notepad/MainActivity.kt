@@ -372,7 +372,8 @@ private fun NotepadApp(incoming: Intent?) {
                 ) {
                     tabs.forEach { tab ->
                         val selected = tab.id == activeTabId
-                        val tabDirty = tab.text != tab.savedText || tab.encoding != tab.savedEncoding
+                        val tabDirty = if (tab.id == activeTabId) dirty else tab.text != tab.savedText || tab.encoding != tab.savedEncoding
+                        val tabTitle = if (tab.id == activeTabId) title else tab.title
                         Surface(
                             color = if (selected) Color.White else Color.Transparent,
                             shape = MaterialTheme.shapes.small,
@@ -384,7 +385,7 @@ private fun NotepadApp(incoming: Intent?) {
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
-                                    (if (tabDirty) "● " else "") + tab.title,
+                                    (if (tabDirty) "● " else "") + tabTitle,
                                     modifier = Modifier.weight(1f, fill = false),
                                     maxLines = 1,
                                     fontSize = 12.sp,
