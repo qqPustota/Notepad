@@ -311,6 +311,45 @@ private fun NotepadApp(incoming: Intent?) {
             }
         ) { padding ->
             Column(Modifier.fillMaxSize().padding(padding).background(Color.White)) {
+                Row(
+                    Modifier.fillMaxWidth().background(Color(0xFFE7EBF0)).horizontalScroll(rememberScrollState()).padding(horizontal = 4.dp, vertical = 3.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    tabs.forEach { tab ->
+                        val selected = tab.id == activeTabId
+                        val tabDirty = tab.text != tab.savedText || tab.encoding != tab.savedEncoding
+                        Surface(
+                            color = if (selected) Color.White else Color.Transparent,
+                            shape = MaterialTheme.shapes.small,
+                            onClick = { if (!selected) activateTab(tab.id) },
+                            modifier = Modifier.padding(end = 4.dp)
+                        ) {
+                            Row(
+                                Modifier.widthIn(min = 104.dp, max = 210.dp).padding(start = 10.dp, end = 2.dp, top = 5.dp, bottom = 5.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    (if (tabDirty) "● " else "") + tab.title,
+                                    modifier = Modifier.weight(1f, fill = false),
+                                    maxLines = 1,
+                                    fontSize = 12.sp,
+                                    color = if (selected) Color(0xFF202124) else Color(0xFF555B64)
+                                )
+                                IconButton(onClick = {
+                                    if (tabs.size > 1) {
+                                        if (tab.id == activeTabId && dirty) requestDiscard { closeTab(tab.id) }
+                                        else closeTab(tab.id)
+                                    }
+                                }, enabled = tabs.size > 1, modifier = Modifier.size(28.dp)) {
+                                    Icon(Icons.Default.Close, "Закрыть вкладку", modifier = Modifier.size(15.dp))
+                                }
+                            }
+                        }
+                    }
+                    IconButton(onClick = { addTab() }, modifier = Modifier.size(34.dp)) {
+                        Icon(Icons.Default.Add, "Новая вкладка")
+                    }
+                }
                 Row(Modifier.fillMaxWidth().background(Color(0xFFF2F4F7)).padding(horizontal = 8.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
                     IconButton(onClick = { if (undo.isNotEmpty()) { redo.add(Snapshot(text)); editorValue = TextFieldValue(undo.removeAt(undo.lastIndex).text) } }, enabled = undo.isNotEmpty()) { Icon(Icons.Default.Undo, "Отменить") }
                     IconButton(onClick = { if (redo.isNotEmpty()) { undo.add(Snapshot(text)); editorValue = TextFieldValue(redo.removeAt(redo.lastIndex).text) } }, enabled = redo.isNotEmpty()) { Icon(Icons.Default.Redo, "Повторить") }
